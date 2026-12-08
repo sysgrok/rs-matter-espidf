@@ -12,6 +12,7 @@ Everything necessary to run [`rs-matter`](https://github.com/project-chip/rs-mat
 * ESP Wifi wiring for Matter nodes operating over Wifi.
 * ESP OpenThread wiring for Matter nodes operating over Thread.
 * `KvBlobStore` implementation over ESP-IDF's NVS component, for storing non-volatile settings in flash.
+* Matter over TCP, over the TCP sockets of ESP-IDF, with one of the `large-buffers-*` features.
 
 Since ESP-IDF does support the Rust Standard Library, both UDP and TCP networking just works.
 

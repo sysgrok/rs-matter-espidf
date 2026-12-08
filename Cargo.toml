@@ -187,6 +187,20 @@ kv-blob-store-4096 = ["rs-matter/kv-blob-store-4096"]
 kv-blob-store-2048 = ["rs-matter/kv-blob-store-2048"]
 kv-blob-store-1024 = ["rs-matter/kv-blob-store-1024"]
 
+# The size of the largest Matter message, which only Matter over TCP can carry: Matter runs over
+# TCP with one of these. Without one, Matter runs over UDP only; the application can always use the
+# TCP sockets of ESP-IDF for its own purposes.
+large-buffers = ["large-buffers-65536"]
+large-buffers-1048576 = ["rs-matter/large-buffers-1048576", "_matter-tcp"]
+large-buffers-524288 = ["rs-matter/large-buffers-524288", "_matter-tcp"]
+large-buffers-262144 = ["rs-matter/large-buffers-262144", "_matter-tcp"]
+large-buffers-131072 = ["rs-matter/large-buffers-131072", "_matter-tcp"]
+large-buffers-65536 = ["rs-matter/large-buffers-65536", "_matter-tcp"]
+large-buffers-32768 = ["rs-matter/large-buffers-32768", "_matter-tcp"]
+large-buffers-16384 = ["rs-matter/large-buffers-16384", "_matter-tcp"]
+large-buffers-8192 = ["rs-matter/large-buffers-8192", "_matter-tcp"]
+large-buffers-4096 = ["rs-matter/large-buffers-4096", "_matter-tcp"]
+
 # General
 
 # Use the `async-io-mini` Reactor rather than `async-io` (useful for embedded Rust STD targets like ESP-IDF).
@@ -207,10 +221,6 @@ case-resumption = ["rs-matter/case-resumption"]
 # Never initiate a new CASE session: `Exchange::initiate` only reuses an existing session (else fails), so the linker drops the CASE initiator + mDNS resolver.
 # Suits a pure accessory that only reports over sessions its peers established.
 case-responder-only = ["rs-matter/case-responder-only"]
-# Typically enabled when TCP is used.
-# When enabled, this feature extends the Transport layer packet buffers, as well as the ones
-# served by `MatterBuffers` to 1MB (from 1500 B).
-# TODO large-buffers = ["rs-matter/large-buffers"] 
 
 # Enable only when building the examples
 examples = [
@@ -220,6 +230,9 @@ examples = [
 ]
 # Periodically log the free/total internal RAM on the console (`light_thread` example only).
 examples-heap-monitor = []
+
+# Internal: Matter over TCP, which every `large-buffers-*` feature enables.
+_matter-tcp = []
 
 [dependencies]
 log = { version = "0.4", default-features = false }

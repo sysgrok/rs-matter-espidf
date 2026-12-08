@@ -1,4 +1,5 @@
-//! A `NetStack` over the standard UDP sockets, with either `async-io` or `async-io-mini`.
+//! A `NetStack` over the standard UDP sockets, and with a `large-buffers-*` feature, the TCP
+//! ones, with either `async-io` or `async-io-mini`.
 
 use core::future::{ready, Future};
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -16,21 +17,74 @@ use esp_idf_svc::sys;
 
 use rs_matter::error::{Error, ErrorCode};
 use rs_matter::stack::net::{NetSocket, NetStack};
+#[cfg(feature = "_matter-tcp")]
+use rs_matter::stack::tcp::TcpConfig;
+use rs_matter::stack::tcp::{NetTcpStack, NoTcp};
 use rs_matter::transport::network::{Address, NetworkMulticast, NetworkReceive, NetworkSend};
 use rs_matter::utils::sync::MaybeSend;
 
-/// A network stack for ESP-IDF
-#[derive(Debug, Default, Clone, Copy)]
-pub struct EspMatterNetStack(());
+#[cfg(feature = "_matter-tcp")]
+use super::{EspMatterTcpBuffers, EspMatterTcpStack};
 
-impl EspMatterNetStack {
-    /// Create a new instance of the `EspMatterNetStack` type.
-    pub const fn new() -> Self {
-        Self(())
+/// The sockets the Matter stack opens on lwIP: its UDP one and the one of the mDNS responder, and
+/// with Matter over TCP, the listener, the socket of its connection, and the one of a connection
+/// that arrives meanwhile.
+const MATTER_SOCKETS: usize = if cfg!(feature = "_matter-tcp") { 5 } else { 2 };
+
+const _: () = assert!(
+    sys::CONFIG_LWIP_MAX_SOCKETS as usize >= MATTER_SOCKETS,
+    "lwIP has room for fewer sockets than the Matter stack opens: raise `CONFIG_LWIP_MAX_SOCKETS`"
+);
+
+/// A network stack for ESP-IDF, which runs Matter over UDP, and over TCP too when `T` is an
+/// [`EspMatterTcpStack`] (see `EspMatterNetStack::new_with_tcp`).
+///
+/// The Matter stack opens two UDP sockets on it, its own and the one of the mDNS responder, and
+/// with a `large-buffers-*` feature, a TCP listener and up to two TCP sockets. lwIP has room for
+/// `CONFIG_LWIP_MAX_SOCKETS` sockets (set in the `sdkconfig`), so an application that opens
+/// sockets of its own raises it by as many. The build fails if it cannot hold the sockets of the
+/// Matter stack.
+#[derive(Clone, Copy)]
+pub struct EspMatterNetStack<T = NoTcp> {
+    tcp: Option<T>,
+}
+
+impl<T> core::fmt::Debug for EspMatterNetStack<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("EspMatterNetStack")
+            .field("tcp", &self.tcp.is_some())
+            .finish()
     }
 }
 
-impl NetStack for EspMatterNetStack {
+impl EspMatterNetStack {
+    /// Create a new instance of the `EspMatterNetStack` type, which runs Matter over UDP only.
+    pub const fn new() -> Self {
+        Self { tcp: None }
+    }
+}
+
+impl Default for EspMatterNetStack {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(feature = "_matter-tcp")]
+impl<'a> EspMatterNetStack<EspMatterTcpStack<'a>> {
+    /// Create a new instance of the `EspMatterNetStack` type, which runs Matter over TCP too, with
+    /// the frame buffers `buffers` and the timeouts of `config`.
+    pub const fn new_with_tcp(buffers: &'a EspMatterTcpBuffers, config: &'a TcpConfig) -> Self {
+        Self {
+            tcp: Some(EspMatterTcpStack::new(buffers, config)),
+        }
+    }
+}
+
+impl<T> NetStack for EspMatterNetStack<T>
+where
+    T: NetTcpStack,
+{
     type Socket<'a>
         = EspMatterNetSocket
     where
@@ -47,6 +101,10 @@ impl NetStack for EspMatterNetStack {
             ipv4_interface,
             ipv6_interface,
         ))
+    }
+
+    fn tcp(&self) -> Option<impl NetTcpStack + '_> {
+        self.tcp.as_ref()
     }
 }
 

@@ -17,8 +17,12 @@ use rs_matter::utils::cell::RefCell;
 use rs_matter::utils::storage::String;
 use rs_matter::utils::sync::blocking::Mutex;
 
+#[cfg(feature = "_matter-tcp")]
+pub use tcp::*;
 pub use udp::*;
 
+#[cfg(feature = "_matter-tcp")]
+mod tcp;
 mod udp;
 
 /// A `Netif` trait implementation for ESP-IDF

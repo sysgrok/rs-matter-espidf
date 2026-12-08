@@ -58,6 +58,22 @@ jobs:
           ESP_IDF_SDKCONFIG_DEFAULTS: "${{ github.workspace }}/.github/configs/sdkconfig.defaults"
         run: cargo clippy --no-deps --target ${{ matrix.target }} -Zbuild-std=std,panic_abort -- -Dwarnings
 
+      # Matter over TCP, with `async-io-mini` and with `async-io`, on the ESP32-C6: it has both Wifi
+      # and Thread, and the code does not depend on the chip otherwise.
+      - name: Build | Clippy - large-buffers
+        env:
+          ESP_IDF_VERSION: ${{ matrix.idf-version }}
+          ESP_IDF_SDKCONFIG_DEFAULTS: "${{ github.workspace }}/.github/configs/sdkconfig.defaults"
+        if: matrix.target == 'riscv32imac-esp-espidf'
+        run: cargo clippy --no-deps --features large-buffers-4096 --target ${{ matrix.target }} -Zbuild-std=std,panic_abort -- -Dwarnings
+
+      - name: Build | Clippy - large-buffers, async-io
+        env:
+          ESP_IDF_VERSION: ${{ matrix.idf-version }}
+          ESP_IDF_SDKCONFIG_DEFAULTS: "${{ github.workspace }}/.github/configs/sdkconfig.defaults"
+        if: matrix.target == 'riscv32imac-esp-espidf'
+        run: cargo clippy --no-deps --no-default-features --features large-buffers-4096 --target ${{ matrix.target }} -Zbuild-std=std,panic_abort -- -Dwarnings
+
       - name: Build | Compile
         env:
           ESP_IDF_VERSION: ${{ matrix.idf-version }}

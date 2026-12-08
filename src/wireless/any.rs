@@ -7,13 +7,11 @@ use rs_matter::stack::any::AnyNetDriver;
 use rs_matter::stack::eth::NoEthernet;
 use rs_matter::stack::network::{AnyStackNetwork, StackNetwork};
 
-use crate::ble::EspBtpGattContext;
-
-use super::{EspMatterThread, EspMatterWifi, EspThreadCapable, EspWifiCapable};
+use super::{EspMatterThread, EspMatterWifi, EspThreadCapable, EspWifiCapable, EspWirelessContext};
 
 /// The network of a `MatterStack` that runs Ethernet, Wifi or Thread with [`EspMatterAny`]:
-/// the networks store `S` (`AnyNetworks` by default), and the context of the BLE GATT
-/// peripheral that Wifi and Thread commission over.
+/// the networks store `S` (`AnyNetworks` by default), and the context of the Wifi and Thread
+/// drivers.
 pub struct EspAnyNetwork<S = AnyNetworks>(PhantomData<fn() -> S>);
 
 impl<S> StackNetwork for EspAnyNetwork<S>
@@ -21,7 +19,7 @@ where
     S: AnyStackNetwork<Context = ()>,
 {
     type Store = S::Store;
-    type Context = EspBtpGattContext;
+    type Context = EspWirelessContext;
 }
 
 impl<S> AnyStackNetwork for EspAnyNetwork<S> where S: AnyStackNetwork<Context = ()> {}

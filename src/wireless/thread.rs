@@ -20,24 +20,28 @@ use rs_matter::error::Error;
 use rs_matter::utils::futures::{select, Coalesce};
 
 use rs_matter::stack::network::{Embedding, StackNetwork, ThreadStackNetwork};
+#[cfg(feature = "_matter-tcp")]
+use rs_matter::stack::tcp::TcpConfig;
 use rs_matter::stack::wireless::{
     GattDriver, GattTask, ThreadCoexDriver, ThreadCoexTask, ThreadDriver, ThreadTask,
 };
 use rs_matter::stack::MatterStack;
 
-use crate::ble::{EspBtpGattContext, EspBtpGattPeripheral};
+use crate::ble::EspBtpGattPeripheral;
 use crate::error::to_net_error;
+#[cfg(feature = "_matter-tcp")]
+use crate::netif::EspMatterTcpStack;
 use crate::netif::{EspMatterNetStack, EspMatterNetif};
 use crate::thread::{EspMatterThreadCtl, EspMatterThreadSrp};
 
+use super::EspWirelessContext;
 #[cfg(esp_idf_bt_bluedroid_enabled)]
 use super::GATTS_APP_ID;
 
 extern crate alloc;
 
 /// The network of a `MatterStack` that runs Thread with [`EspMatterThread`]: the networks
-/// store `S` (a Thread one, `ThreadNetworks` by default), and the context of the BLE GATT
-/// peripheral it commissions over.
+/// store `S` (a Thread one, `ThreadNetworks` by default), and the context of the driver.
 pub struct EspThreadNetwork<S = ThreadNetworks>(PhantomData<fn() -> S>);
 
 impl<S> StackNetwork for EspThreadNetwork<S>
@@ -45,14 +49,14 @@ where
     S: ThreadStackNetwork<Context = ()>,
 {
     type Store = S::Store;
-    type Context = EspBtpGattContext;
+    type Context = EspWirelessContext;
 }
 
 impl<S> ThreadStackNetwork for EspThreadNetwork<S> where S: ThreadStackNetwork<Context = ()> {}
 
 /// The network of a stack that [`EspMatterThread`] can be built for: `EspThreadNetwork`, or
 /// `EspAnyNetwork` on chips with both radios.
-pub trait EspThreadCapable: StackNetwork<Context = EspBtpGattContext> {}
+pub trait EspThreadCapable: StackNetwork<Context = EspWirelessContext> {}
 
 impl<S> EspThreadCapable for EspThreadNetwork<S> where S: ThreadStackNetwork<Context = ()> {}
 
@@ -62,12 +66,17 @@ pub struct EspMatterThread<'a, 'd> {
     sysloop: EspSystemEventLoop,
     nvs: EspDefaultNvsPartition,
     mounted_event_fs: Arc<MountedEventfs>,
-    ble_context: &'a EspBtpGattContext,
+    context: &'a EspWirelessContext,
     srp_host_eui64: Option<[u8; 8]>,
     icd: Option<&'a Icd>,
+    #[cfg(feature = "_matter-tcp")]
+    tcp_config: &'a TcpConfig,
 }
 
 impl<'a, 'd> EspMatterThread<'a, 'd> {
+    #[cfg(feature = "_matter-tcp")]
+    const DEFAULT_TCP_CONFIG: TcpConfig = TcpConfig::new();
+
     /// Create a new instance of the `EspMatterThread` type.
     pub fn new<const B: usize, S, E>(
         modem: Modem<'d>,
@@ -89,16 +98,18 @@ impl<'a, 'd> EspMatterThread<'a, 'd> {
         sysloop: EspSystemEventLoop,
         nvs: EspDefaultNvsPartition,
         mounted_event_fs: Arc<MountedEventfs>,
-        ble_context: &'a EspBtpGattContext,
+        context: &'a EspWirelessContext,
     ) -> Self {
         Self {
             modem,
             sysloop,
             nvs,
             mounted_event_fs,
-            ble_context,
+            context,
             srp_host_eui64: None,
             icd: None,
+            #[cfg(feature = "_matter-tcp")]
+            tcp_config: &Self::DEFAULT_TCP_CONFIG,
         }
     }
 
@@ -121,6 +132,26 @@ impl<'a, 'd> EspMatterThread<'a, 'd> {
 
         self
     }
+
+    /// Configure the Matter-over-TCP timeouts and keep-alive.
+    #[cfg(feature = "_matter-tcp")]
+    pub fn with_tcp_config(mut self, tcp_config: &'a TcpConfig) -> Self {
+        self.tcp_config = tcp_config;
+
+        self
+    }
+
+    /// The network stack of the Matter stack: over UDP, and with Matter over TCP, over TCP too.
+    #[cfg(feature = "_matter-tcp")]
+    fn net_stack(&self) -> EspMatterNetStack<EspMatterTcpStack<'a>> {
+        EspMatterNetStack::new_with_tcp(&self.context.tcp.buffers, self.tcp_config)
+    }
+
+    /// The network stack of the Matter stack: over UDP, and with Matter over TCP, over TCP too.
+    #[cfg(not(feature = "_matter-tcp"))]
+    fn net_stack(&self) -> EspMatterNetStack {
+        EspMatterNetStack::new()
+    }
 }
 
 impl GattDriver for EspMatterThread<'_, '_> {
@@ -133,12 +164,12 @@ impl GattDriver for EspMatterThread<'_, '_> {
             let bt =
                 BtDriver::new(unsafe { self.modem.reborrow() }, Some(self.nvs.clone())).unwrap();
 
-            EspBtpGattPeripheral::<bt::Ble>::new(GATTS_APP_ID, bt, self.ble_context).unwrap()
+            EspBtpGattPeripheral::<bt::Ble>::new(GATTS_APP_ID, bt, &self.context.ble).unwrap()
         };
 
         #[cfg(not(esp_idf_bt_bluedroid_enabled))]
         let peripheral =
-            EspBtpGattPeripheral::new(unsafe { self.modem.reborrow() }, self.ble_context).unwrap();
+            EspBtpGattPeripheral::new(unsafe { self.modem.reborrow() }, &self.context.ble).unwrap();
 
         task.run(peripheral).await
     }
@@ -159,6 +190,9 @@ impl ThreadDriver for EspMatterThread<'_, '_> {
     where
         A: ThreadTask,
     {
+        // Before the modem is borrowed, as it borrows the driver for a moment
+        let net_stack = self.net_stack();
+
         let mut thread = EspThread::new(
             unsafe { self.modem.reborrow() },
             self.sysloop.clone(),
@@ -199,7 +233,7 @@ impl ThreadDriver for EspMatterThread<'_, '_> {
         let mut mdns = EspMatterThreadSrp::new_with_host_eui64(&thread, self.srp_host_eui64);
 
         let mut task = pin!(task.run(
-            EspMatterNetStack::new(),
+            net_stack,
             EspMatterNetif::new(&net_ctl, InterfaceTypeEnum::Thread, self.sysloop.clone()),
             &net_ctl,
             &mut mdns,
@@ -215,6 +249,9 @@ impl ThreadCoexDriver for EspMatterThread<'_, '_> {
     where
         A: ThreadCoexTask,
     {
+        // Before the modem is borrowed, as it borrows the driver for a moment
+        let net_stack = self.net_stack();
+
         let modem = unsafe { self.modem.reborrow() };
 
         #[cfg(not(any(esp32c5, esp32c6, esp32c61, esp32s31)))]
@@ -265,14 +302,14 @@ impl ThreadCoexDriver for EspMatterThread<'_, '_> {
         let mut peripheral = {
             let bt = BtDriver::new(bt_p, Some(self.nvs.clone())).unwrap();
 
-            EspBtpGattPeripheral::<bt::Ble>::new(GATTS_APP_ID, bt, self.ble_context).unwrap()
+            EspBtpGattPeripheral::<bt::Ble>::new(GATTS_APP_ID, bt, &self.context.ble).unwrap()
         };
 
         #[cfg(not(esp_idf_bt_bluedroid_enabled))]
-        let mut peripheral = EspBtpGattPeripheral::new(bt_p, self.ble_context).unwrap();
+        let mut peripheral = EspBtpGattPeripheral::new(bt_p, &self.context.ble).unwrap();
 
         let mut task = pin!(task.run(
-            EspMatterNetStack::new(),
+            net_stack,
             EspMatterNetif::new(&net_ctl, InterfaceTypeEnum::Thread, self.sysloop.clone()),
             &net_ctl,
             &mut mdns,
