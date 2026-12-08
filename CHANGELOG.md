@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Breaking: the context of `EspThreadNetwork`, `EspWifiNetwork` and `EspAnyNetwork` is `EspWirelessContext`, which holds the frame buffers of Matter over TCP next to the BLE GATT context; `EspMatterWifi::wrap` and `EspMatterThread::wrap` take it
   - Breaking: `EspMatterNetStack` has the TCP stack as a type parameter (`NoTcp` by default), and without one it is no longer `Clone` and `Copy`
 - New: the build fails when lwIP has room for fewer sockets than the Matter stack opens (`CONFIG_LWIP_MAX_SOCKETS`)
+- The Thread driver gives up a connect attempt after 20 s rather than 30 s, so that it ends before `ConnectMaxTimeSeconds` (30 s) with its own error
+- The Wifi driver ends a connect attempt as soon as ESP-IDF reports that it failed, rather than after 15 s for each security it tries, and no longer tries `WPA2WPA3Personal` after `WPA2Personal`, which accepts WPA3 networks too
 
 ## [0.2.0] - 2027-11-28
 - Breaking: the crate is renamed from `esp-idf-matter` to `rs-matter-espidf`; the NVS namespace of `EspKvBlobStore::new_default` stays `esp-idf-matter`

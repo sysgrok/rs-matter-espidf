@@ -1,18 +1,23 @@
 //! This module provides the ESP-IDF Wifi implementation of the Matter `NetCtl`, `NetChangeNotif`, `WirelessDiag`, and `WifiDiag` traits.
 
 use core::cell::Cell;
+use core::pin::pin;
 use core::time::Duration;
 
 extern crate alloc;
+
+use alloc::sync::Arc;
+
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::task::embassy_sync::EspRawMutex;
 use esp_idf_svc::handle::RawHandle as _;
 use esp_idf_svc::netif::EspNetif;
-use esp_idf_svc::sys::{esp, EspError};
+use esp_idf_svc::sys::{esp, wifi_err_reason_t_WIFI_REASON_ASSOC_LEAVE, EspError};
 use esp_idf_svc::wifi::{
     AccessPointInfo, AsyncWifi, AuthMethod, ClientConfiguration, Configuration::Client, EspWifi,
-    PhyMode,
+    PhyMode, WifiEvent,
 };
 
 use log::{info, warn};
@@ -27,8 +32,9 @@ use rs_matter::dm::clusters::wifi_diag::{
 use rs_matter::dm::networks::NetChangeNotif;
 use rs_matter::error::{Error, ErrorCode};
 use rs_matter::tlv::Nullable;
+use rs_matter::utils::futures::{select, Either};
 use rs_matter::utils::sync::blocking::Mutex;
-use rs_matter::utils::sync::IfMutex;
+use rs_matter::utils::sync::{IfMutex, Notification};
 
 use crate::error::to_net_error;
 use crate::netif::{self, EspNetifAccess};
@@ -65,6 +71,39 @@ impl<'a> EspMatterWifiCtl<'a> {
     /// `None` if not associated, or while a scan or a connect holds the Wifi driver.
     fn ap_info(&self) -> Option<AccessPointInfo> {
         self.wifi.try_lock().ok()?.wifi().get_ap_info().ok()
+    }
+
+    /// Connect with the configuration set, until the station is connected or the Wifi driver
+    /// reports that it could not, rather than until the timeout of `AsyncWifi::connect` (15 s)
+    async fn connect_with_config(
+        wifi: &mut AsyncWifi<EspWifi<'_>>,
+        sysloop: &EspSystemEventLoop,
+    ) -> Result<(), NetCtlError> {
+        let failed = Arc::new(Notification::<CriticalSectionRawMutex>::new());
+
+        let _subscription = {
+            let failed = failed.clone();
+
+            sysloop.subscribe::<WifiEvent, _>(move |event| {
+                // Any disconnect but the one asked for (`ASSOC_LEAVE`) ends the attempt
+                if let WifiEvent::StaDisconnected(info) = event {
+                    if info.reason() != wifi_err_reason_t_WIFI_REASON_ASSOC_LEAVE as u16 {
+                        warn!("Wifi connect failed, reason {}", info.reason());
+
+                        failed.notify();
+                    }
+                }
+            })
+        }
+        .map_err(to_net_error)?;
+
+        let mut connect = pin!(wifi.connect());
+        let mut failed = pin!(failed.wait());
+
+        match select(&mut connect, &mut failed).await {
+            Either::First(Ok(())) => Ok(()),
+            _ => Err(NetCtlError::OtherConnectionFailure),
+        }
     }
 }
 
@@ -143,12 +182,8 @@ impl NetCtl for EspMatterWifiCtl<'_> {
             ..Default::default()
         });
 
-        for auth_method in [
-            AuthMethod::WPA2Personal,
-            AuthMethod::WPA,
-            AuthMethod::WPA2WPA3Personal,
-            AuthMethod::WEP,
-        ] {
+        // `auth_method` is the weakest security accepted, so `WPA2Personal` covers WPA3 too
+        for auth_method in [AuthMethod::WPA2Personal, AuthMethod::WPA, AuthMethod::WEP] {
             let _ = wifi.disconnect().await;
 
             conf.as_client_conf_mut().auth_method = auth_method;
@@ -158,10 +193,7 @@ impl NetCtl for EspMatterWifiCtl<'_> {
                 wifi.start().await.map_err(to_net_error)?;
             }
 
-            result = wifi
-                .connect()
-                .await
-                .map_err(|_| NetCtlError::OtherConnectionFailure);
+            result = Self::connect_with_config(&mut wifi, &self.sysloop).await;
 
             if result.is_ok() {
                 break;

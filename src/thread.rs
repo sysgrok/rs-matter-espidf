@@ -278,7 +278,8 @@ where
     }
 
     async fn connect(&self, creds: &WirelessCreds<'_>) -> Result<(), NetCtlError> {
-        const CONNECT_WAIT: Duration = Duration::from_millis(30000);
+        // Below `connect_max_time_seconds`, so that `ConnectNetwork` does not cancel the attempt
+        const CONNECT_WAIT: Duration = Duration::from_millis(20000);
         const POLL_CONNECT_WAIT: Duration = Duration::from_millis(1000);
 
         let WirelessCreds::Thread { dataset_tlv } = creds else {
