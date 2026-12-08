@@ -76,6 +76,12 @@ impl EspWirelessContext {
             tcp <- EspTcpContext::init(),
         })
     }
+
+    /// Return the context of the BLE GATT peripheral, e.g. for an `EspBtpGattPeripheral`
+    /// that the user creates for a `PreexistingWireless` driver.
+    pub const fn ble(&self) -> &EspBtpGattContext {
+        &self.ble
+    }
 }
 
 impl Default for EspWirelessContext {

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 - New: Matter over TCP, with one of the new `large-buffers-*` features, which enable those of `rs-matter`: the Wifi and Thread drivers run Matter over the TCP sockets of ESP-IDF too (`EspMatterTcpStack`, `T=6`); `with_tcp_config` configures the timeouts and keep-alive; for Ethernet, `EspMatterNetStack::new_with_tcp`
-  - Breaking: the context of `EspThreadNetwork`, `EspWifiNetwork` and `EspAnyNetwork` is `EspWirelessContext`, which holds the frame buffers of Matter over TCP next to the BLE GATT context; `EspMatterWifi::wrap` and `EspMatterThread::wrap` take it
+  - Breaking: the context of `EspThreadNetwork`, `EspWifiNetwork` and `EspAnyNetwork` is `EspWirelessContext`, which holds the frame buffers of Matter over TCP next to the BLE GATT context; `EspMatterWifi::wrap` and `EspMatterThread::wrap` take it; `EspWirelessContext::ble` returns the BLE GATT context
   - Breaking: `EspMatterNetStack` has the TCP stack as a type parameter (`NoTcp` by default), and without one it is no longer `Clone` and `Copy`
 - New: the build fails when lwIP has room for fewer sockets than the Matter stack opens (`CONFIG_LWIP_MAX_SOCKETS`)
 - The Thread driver gives up a connect attempt after 20 s rather than 30 s, so that it ends before `ConnectMaxTimeSeconds` (30 s) with its own error
