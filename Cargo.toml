@@ -23,6 +23,10 @@ opt-level = "s"
 debug = true
 opt-level = "s"
 
+[patch.crates-io]
+# TEMPORARY: rs-matter `main`, until its release
+rs-matter = { git = "https://github.com/project-chip/rs-matter" }
+
 [features]
 default = ["async-io-mini", "mbedtls"]
 

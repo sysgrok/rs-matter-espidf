@@ -76,10 +76,10 @@ mod example {
     use rs_matter_espidf::matter::dm::devices::DEV_TYPE_ROOT_NODE;
     use rs_matter_espidf::matter::dm::endpoints::ROOT_ENDPOINT_ID;
     use rs_matter_espidf::matter::dm::{
-        Async, AsyncHandler, Cluster, Dataver, DeviceType, EmptyHandler, Endpoint, HandlerContext,
-        MatchContext, Node, ReadContext, ReadReply,
+        Async, AsyncHandler, Cluster, Dataver, DeviceType, DmError, DmErrorCode, EmptyHandler,
+        Endpoint, HandlerContext, ImStatusErrorCode, MatchContext, Node, ReadContext, ReadReply,
     };
-    use rs_matter_espidf::matter::error::{Error, ErrorCode};
+    use rs_matter_espidf::matter::error::Error;
     use rs_matter_espidf::matter::stack::wireless::BTP_BUMP_SIZE;
     use rs_matter_espidf::matter::stack::MatterStack;
     use rs_matter_espidf::matter::tlv::Nullable;
@@ -390,8 +390,12 @@ mod example {
     struct ClockKeeper<'a>(&'a Matter<'a>);
 
     impl AsyncHandler for ClockKeeper<'_> {
-        async fn read(&self, _ctx: impl ReadContext, _reply: impl ReadReply) -> Result<(), Error> {
-            Err(ErrorCode::AttributeNotFound.into())
+        async fn read(
+            &self,
+            _ctx: impl ReadContext,
+            _reply: impl ReadReply,
+        ) -> Result<(), DmError> {
+            Err(DmErrorCode::Status(ImStatusErrorCode::UnsupportedAttribute).into())
         }
 
         fn bump_dataver(&self, _ctx: impl MatchContext) {}
