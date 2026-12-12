@@ -7,8 +7,7 @@ use esp_idf_svc::sys::EspError;
 
 use log::{debug, trace};
 
-use rs_matter::error::Error;
-use rs_matter::persist::KvBlobStore;
+use rs_matter::persist::{KvBlobStore, PersistError};
 use rs_matter::utils::storage::String;
 
 use crate::error::to_persist_error;
@@ -42,7 +41,7 @@ where
         Ok(Self(EspNvs::new(nvs, namespace, true)?))
     }
 
-    fn load<'a>(&self, key: u16, buf: &'a mut [u8]) -> Result<Option<&'a [u8]>, Error> {
+    fn load<'a>(&self, key: u16, buf: &'a mut [u8]) -> Result<Option<&'a [u8]>, PersistError> {
         let mut skey = SKey::new();
 
         let data = self
@@ -59,7 +58,7 @@ where
         Ok(data)
     }
 
-    fn store(&mut self, key: u16, data: &[u8]) -> Result<(), Error> {
+    fn store(&mut self, key: u16, data: &[u8]) -> Result<(), PersistError> {
         let mut skey = SKey::new();
 
         self.0
@@ -75,7 +74,7 @@ where
         Ok(())
     }
 
-    fn remove(&mut self, key: u16) -> Result<(), Error> {
+    fn remove(&mut self, key: u16) -> Result<(), PersistError> {
         let mut skey = SKey::new();
 
         self.0
@@ -99,15 +98,15 @@ impl<T> KvBlobStore for EspKvBlobStore<T>
 where
     T: NvsPartitionId,
 {
-    fn load<'a>(&mut self, key: u16, buf: &'a mut [u8]) -> Result<Option<&'a [u8]>, Error> {
+    fn load<'a>(&mut self, key: u16, buf: &'a mut [u8]) -> Result<Option<&'a [u8]>, PersistError> {
         EspKvBlobStore::load(self, key, buf)
     }
 
-    fn store(&mut self, key: u16, data: &[u8], _buf: &mut [u8]) -> Result<(), Error> {
+    fn store(&mut self, key: u16, data: &[u8], _buf: &mut [u8]) -> Result<(), PersistError> {
         EspKvBlobStore::store(self, key, data)
     }
 
-    fn remove(&mut self, key: u16, _buf: &mut [u8]) -> Result<(), Error> {
+    fn remove(&mut self, key: u16, _buf: &mut [u8]) -> Result<(), PersistError> {
         EspKvBlobStore::remove(self, key)
     }
 }
